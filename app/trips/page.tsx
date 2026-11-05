@@ -1,9 +1,18 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { addDoc, collection, getDocs, query,
-  where, serverTimestamp } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import {
+  addDoc,
+  collection,
+  getDocs,
+  query,
+  where,
+  serverTimestamp,
+  doc,
+  getDoc,
+} from "firebase/firestore";
+
+import { auth, db } from "@/lib/firebase";
 
 
 type Trip = {
@@ -296,8 +305,28 @@ fetchLocations();
     setLoading(true);
 
     try {
-      await addDoc(collection(db, "trips"), {
-        operatorId: "godspeed-tech",
+   const currentUser = auth.currentUser;
+
+if (!currentUser) {
+  throw new Error("Please sign in again.");
+}
+
+const profileSnap = await getDoc(
+  doc(db, "users", currentUser.uid)
+);
+
+if (!profileSnap.exists()) {
+  throw new Error("Operator profile not found.");
+}
+
+const operatorId = profileSnap.data().operatorId;
+
+if (typeof operatorId !== "string" || !operatorId.trim()) {
+  throw new Error("No operator ID is linked to your account.");
+}
+
+await addDoc(collection(db, "trips"), {
+  operatorId,
         vehicleId,
         from,
         to,
@@ -322,9 +351,14 @@ fetchLocations();
       setShowForm(false);
 
       await loadTrips();
-    } catch {
-      setError("Unable to create trip. Please try again.");
-    } finally {
+    } catch (error) {
+  console.error("Trip creation failed:", error);
+  setError(
+    error instanceof Error
+      ? error.message
+      : "Unable to create trip."
+  );
+} finally {
       setLoading(false);
     }
   }

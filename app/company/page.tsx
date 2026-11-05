@@ -7,12 +7,13 @@ import {
   type User,
 } from "firebase/auth";
 import {
-  collection,
+ collection,
   doc,
   getDoc,
   getDocs,
+  query,
+  where, updateDoc,
   serverTimestamp,
-  updateDoc,
 } from "firebase/firestore";
 
 import { auth, db } from "@/lib/firebase";
@@ -134,9 +135,9 @@ export default function CompanyPage() {
           ...operatorSnap.data(),
         } as Company);
 
-        const locationSnap = await getDocs(
-          collection(db, "locations")
-        );
+       const locationSnap = await getDocs(
+  query(collection(db, "locations"), where("active", "==", true))
+);
 
         setLocations(
           locationSnap.docs.map((item) => {
