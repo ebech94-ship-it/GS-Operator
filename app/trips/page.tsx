@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import { getAuth, onAuthStateChanged } from "firebase/auth";
 import {
   addDoc,
   collection,
@@ -14,11 +15,32 @@ import {
 
 import { auth, db } from "@/lib/firebase";
 
-
+type Vehicle = {
+  id: string;
+  name: string;
+  image: string;
+  plateNumber?: string;
+  vehicleType?: string;
+  capacity: number;
+  active?: boolean;
+  seatLayout?: {
+  id: string;
+  row: number;
+  position: "left" | "right" | "rear";
+  column: number;
+}[];
+};
 type Trip = {
   id: string;
   operatorId: string;
   vehicleId: string;
+  vehicleName?: string;
+  vehicleImage?: string;
+  vehicleType?: string;
+  plateNumber?: string;
+  vehicleCapacity?: number;
+  operatorName?: string;
+  tripImage?: string;
   from: string;
   to: string;
   departure: string;
@@ -36,11 +58,39 @@ type Location = {
   region?: string;
   active?: boolean;
 };
+async function uploadTripImage(file: File): Promise<string> {
+  const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
+  const uploadPreset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET;
 
-const vehicles = [
-  { id: "gs-tech-a", name: "GS TECH A" },
-];
+  if (!cloudName || !uploadPreset) {
+    throw new Error("Cloudinary configuration is missing.");
+  }
 
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+    throw new Error("Choose a JPG, PNG, or WebP image.");
+  }
+
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error("Trip image must be smaller than 5MB.");
+  }
+
+  const formData = new FormData();
+  formData.append("file", file);
+  formData.append("upload_preset", uploadPreset);
+
+  const response = await fetch(
+    `https://api.cloudinary.com/v1_1/${cloudName}/image/upload`,
+    { method: "POST", body: formData }
+  );
+
+  const result = await response.json();
+
+  if (!response.ok || !result.secure_url) {
+    throw new Error(result.error?.message || "Trip image upload failed.");
+  }
+
+  return result.secure_url as string;
+}
 
 function LocationModal({
   visible,
@@ -190,6 +240,7 @@ className="fixed inset-0 z-[100] flex items-end justify-center bg-[rgba(5,18,35,
 
 
 export default function TripsPage() {
+const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadingTrips, setLoadingTrips] = useState(true);
@@ -201,9 +252,10 @@ export default function TripsPage() {
   const [date, setDate] = useState("");
   const [departure, setDeparture] = useState("");
   const [arrival, setArrival] = useState("");
-  const [vehicleId, setVehicleId] = useState(vehicles[0].id);
+  const [vehicleId, setVehicleId] = useState("");
   const [duration, setDuration] = useState("");
   const [price, setPrice] = useState("");
+  const [tripImageFile, setTripImageFile] = useState<File | null>(null);
   const [locations, setLocations] = useState<Location[]>([]);
 const [loadingLocations, setLoadingLocations] = useState(true);
 const [showFrom, setShowFrom] = useState(false);
@@ -269,6 +321,44 @@ fetchLocations();
     };
   }, []);
 
+  useEffect(() => {
+  const unsubscribe = onAuthStateChanged(getAuth(), async (user) => {
+    if (!user) {
+      setVehicles([]);
+      return;
+    }
+
+    try {
+      const profileSnap = await getDoc(doc(db, "users", user.uid));
+
+      if (!profileSnap.exists()) return;
+
+      const operatorId = profileSnap.data().operatorId;
+
+      if (!operatorId) return;
+
+      const snapshot = await getDocs(
+        query(
+          collection(db, "vehicles"),
+          where("operatorId", "==", operatorId)
+        )
+      );
+
+      setVehicles(
+        snapshot.docs
+          .map((item) => ({
+            id: item.id,
+            ...item.data(),
+          })) as Vehicle[]
+      );
+    } catch (error) {
+      console.error("Could not load registered vehicles:", error);
+      setError("Could not load registered vehicles.");
+    }
+  });
+
+  return unsubscribe;
+}, []);
   async function loadTrips() {
     try {
       const snapshot = await getDocs(collection(db, "trips"));
@@ -320,35 +410,86 @@ if (!profileSnap.exists()) {
 }
 
 const operatorId = profileSnap.data().operatorId;
+const operatorSnap = await getDoc(
+  doc(db, "operators", operatorId)
+);
+
+const operatorName = operatorSnap.exists()
+  ? operatorSnap.data().displayName ||
+    operatorSnap.data().name ||
+    profileSnap.data().companyName ||
+    ""
+  : profileSnap.data().companyName || "";
+
+if (!operatorName) {
+  throw new Error("Operator company name could not be found.");
+}
 
 if (typeof operatorId !== "string" || !operatorId.trim()) {
   throw new Error("No operator ID is linked to your account.");
 }
+const vehicleSnap = await getDocs(
+  query(
+    collection(db, "vehicles"),
+    where("operatorId", "==", operatorId)
+  )
+);
+
+const availableVehicles = vehicleSnap.docs
+  .map((item) => ({
+    id: item.id,
+    ...item.data(),
+  })) as Vehicle[];
+
+setVehicles(availableVehicles.filter((v) => v.active !== false));
+
+const selectedVehicle = availableVehicles.find(
+  (v) => v.id === vehicleId && v.active !== false
+);
+
+if (!selectedVehicle) {
+  throw new Error("Please select an active registered vehicle.");
+}
+
+const tripImage = tripImageFile
+  ? await uploadTripImage(tripImageFile)
+  : "";
 
 await addDoc(collection(db, "trips"), {
   operatorId,
-        vehicleId,
-        from,
-        to,
-        departure,
-        arrival,
-        duration,
-        price: Number(price),
-        date,
-        occupiedSeats: [],
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+  operatorName,
 
+  vehicleId: selectedVehicle.id,
+  vehicleName: selectedVehicle.name,
+  vehicleImage: selectedVehicle.image || "",
+  vehicleType: selectedVehicle.vehicleType || "",
+  plateNumber: selectedVehicle.plateNumber || "",
+  vehicleCapacity: selectedVehicle.capacity || 0,
+  vehicleSeatLayout: selectedVehicle.seatLayout || [],
+
+  tripImage,
+
+  from,
+  to,
+  departure,
+  arrival,
+  duration,
+  price: Number(price),
+  date,
+  occupiedSeats: [],
+  createdAt: serverTimestamp(),
+  updatedAt: serverTimestamp(),
+});
       setFrom("Kumba");
       setTo("Yaoundé");
       setDate("");
       setDeparture("");
       setArrival("");
-      setVehicleId(vehicles[0].id);
-      setDuration("");
-      setPrice("");
-      setShowForm(false);
+     setVehicleId("");
+     setDuration("");
+setPrice("");
+setTripImageFile(null);
+setShowForm(false);
 
       await loadTrips();
     } catch (error) {
@@ -486,7 +627,7 @@ await addDoc(collection(db, "trips"), {
                 </div>
               </div>
 
-              <div>
+                          <div>
                 <label className="mb-2 block text-sm font-bold">
                   Vehicle • Véhicule
                 </label>
@@ -494,14 +635,37 @@ await addDoc(collection(db, "trips"), {
                 <select
                   value={vehicleId}
                   onChange={(e) => setVehicleId(e.target.value)}
+                  required
                   className="h-14 w-full rounded-2xl border border-slate-300 bg-white px-4 outline-none focus:border-[#1976D2] focus:ring-2 focus:ring-blue-100"
                 >
-                  {vehicles.map((vehicle) => (
+                  <option value="">Select registered vehicle</option>
+
+                  {vehicles.filter((v) => v.active !== false).map((vehicle) => (
                     <option key={vehicle.id} value={vehicle.id}>
-                      {vehicle.name}
+                      {vehicle.name} • {vehicle.plateNumber || "No plate"} • {vehicle.capacity} seats
                     </option>
                   ))}
                 </select>
+              </div>
+
+              {/* TRIP PHOTO */}
+              <div>
+                <label className="mb-2 block text-sm font-bold">
+                  Trip Photo • Photo du voyage (Optional)
+                </label>
+
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(e) =>
+                    setTripImageFile(e.target.files?.[0] || null)
+                  }
+                  className="w-full rounded-2xl border border-slate-300 bg-white p-3"
+                />
+
+                <p className="mt-1 text-xs text-slate-500">
+                  JPG, PNG or WebP. Maximum 5MB.
+                </p>
               </div>
 
               <div>
@@ -604,7 +768,7 @@ await addDoc(collection(db, "trips"), {
                       </p>
 
                       <p className="mt-1 text-xs text-slate-400">
-                        Vehicle: {trip.vehicleId} • Duration: {trip.duration}
+                       Vehicle: {trip.vehicleName || trip.vehicleId} • Duration: {trip.duration}
                       </p>
                     </div>
 
