@@ -256,10 +256,10 @@ export default function TermsPage() {
               <p>
                 Website:{' '}
                 <a
-                  href="https://gs-operator.vercel.app"
+                  href="https://republic.beauty"
                   className="font-semibold text-blue-700 underline"
                 >
-                  gs-operator.vercel.app
+                  republic.beauty
                 </a>
               </p>
             </div>
