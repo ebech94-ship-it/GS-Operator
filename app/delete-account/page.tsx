@@ -119,10 +119,10 @@ export default function DeleteAccountPage() {
             <p>
               Email:{" "}
               <a
-                href="mailto:YOUR_SUPPORT_EMAIL"
+                href="mailto:ebech@republic.beauty"
                 className="text-blue-700 underline"
               >
-                YOUR_SUPPORT_EMAIL
+               ebech@republic.beauty
               </a>
             </p>
           </div>
