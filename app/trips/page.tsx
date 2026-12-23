@@ -663,9 +663,16 @@ setShowForm(false);
                   className="w-full rounded-2xl border border-slate-300 bg-white p-3"
                 />
 
-                <p className="mt-1 text-xs text-slate-500">
-                  JPG, PNG or WebP. Maximum 5MB.
-                </p>
+                <p className="mt-2 text-xs leading-relaxed text-slate-500">
+  JPG, PNG or WebP. Maximum 5MB.
+  <br />
+  <span className="font-semibold text-[#1976D2]">
+    Photo tip:
+  </span>{" "}
+  For the best trip card appearance, upload a landscape
+  (horizontal) photo rather than a portrait (vertical) photo.
+  Recommended shape: 16:9.
+</p>
               </div>
 
               <div>
